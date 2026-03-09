@@ -7,13 +7,14 @@ dotenv.config();
 export const BLOCKCHAIN_CONFIG = {
   enabled: process.env.BLOCKCHAIN_ENABLED === 'true',
   network: process.env.BLOCKCHAIN_NETWORK || 'sepolia',
-  contractAddress: process.env.CONTRACT_ADDRESS || '0x0000000000000000000000000000000000000000',
-  rpcUrl: process.env.RPC_URL || 'https://rpc.sepolia.org',
+  contractAddress: process.env.CONTRACT_ADDRESS,
+  rpcUrl: process.env.RPC_URL || 'https://rpc.ankr.com/eth_sepolia', 
+  privateKey: process.env.PRIVATE_KEY
 };
 
-// Initialize provider and contract
 let provider = null;
 let contract = null;
+let wallet = null;
 
 export const initBlockchain = async () => {
   if (!BLOCKCHAIN_CONFIG.enabled) {
@@ -22,24 +23,30 @@ export const initBlockchain = async () => {
   }
 
   try {
-    // Initialize provider
-    provider = new ethers.JsonRpcProvider(BLOCKCHAIN_CONFIG.rpcUrl);
+    // Initialize provider with polling to prevent "Filter Not Found" crashes
+    provider = new ethers.JsonRpcProvider(BLOCKCHAIN_CONFIG.rpcUrl, null, {
+      staticNetwork: true,
+    });
     
-    // Contract ABI (minimal for verification)
+    // Check for updates every 10 seconds to keep the connection stable
+    provider.pollingInterval = 10000; 
+
+    // ABI MATCHING YOUR ORIGINAL CONTRACT EXACTLY
     const contractABI = [
-      "function verifyTransfer(uint256 roomId, bytes32 fileHash, uint256 fileSize) external",
-      "function getTransferVerification(uint256 roomId) external view returns (bytes32 fileHash, uint256 fileSize, uint256 timestamp, bool verified)",
-      "event TransferVerified(uint256 indexed roomId, bytes32 fileHash, uint256 fileSize, uint256 timestamp)"
+      "function verifyFile(string hash) public",
+      "function verifiedFiles(string) public view returns (bool)"
     ];
 
-    // Initialize contract (read-only for now)
-    contract = new ethers.Contract(
-      BLOCKCHAIN_CONFIG.contractAddress,
-      contractABI,
-      provider
-    );
+    // Initialize Signer (Wallet) using your Private Key from .env
+    if (BLOCKCHAIN_CONFIG.privateKey) {
+      wallet = new ethers.Wallet(BLOCKCHAIN_CONFIG.privateKey, provider);
+      contract = new ethers.Contract(BLOCKCHAIN_CONFIG.contractAddress, contractABI, wallet);
+      console.log('✅ Blockchain initialized with Signer (Original Contract)');
+    } else {
+      contract = new ethers.Contract(BLOCKCHAIN_CONFIG.contractAddress, contractABI, provider);
+      console.log('⚠️ Blockchain initialized in Read-Only mode');
+    }
 
-    console.log('✅ Blockchain initialized:', BLOCKCHAIN_CONFIG.network);
     return contract;
   } catch (error) {
     console.error('❌ Blockchain initialization failed:', error.message);
